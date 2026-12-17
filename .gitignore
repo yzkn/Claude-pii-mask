@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+
+# 実行結果。原文や対応表を誤って登録しない
+output_masked/
+output_restored/
+*.mapping.json
+mapping.json
