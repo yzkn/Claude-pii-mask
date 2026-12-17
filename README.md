@@ -1,57 +1,115 @@
-# 静的PII・機微情報マスク処理パイプライン
+# pii-mask
 
-生成AI（LLM）を呼び出さず、ローカル環境で完結する静的スクリプト（Microsoft Presidio + GiNZA + SudachiPy + 正規表現）によって、テキスト・CSV・ログファイル内の個人情報・機微情報・個社固有IDを仮名化（`[人名_1]`, `[組織名_1]` 等）するツールです。
+テキストファイルに含まれる個人情報と機微情報を、ローカル環境で仮名化するツールです。人名や会社名を `[人名_1]`、`[組織名_1]` のようなタグに置き換えます。生成 AI (LLM) は呼び出しません。検出には Microsoft Presidio、GiNZA、SudachiPy、正規表現を使います。
+
+Claude Code のスキルとしても、単独の CLI としても使えます。
+
+> [!WARNING]
+> 自動検出には漏れがあります。マスク済みファイルを共有する前に、目視で確認してください。
 
 ## ディレクトリ構成
 
 ```text
 pii-mask/
+├── SKILL.md                  # Claude Code 向けの手順
 ├── config/
-│   └── rules.yaml            # 正規表現・アンカー・タグ名・ホワイトリストの設定
+│   └── rules.yaml            # 検出ルール、タグ名、ホワイトリスト
 ├── masker/
-│   ├── __init__.py
-│   ├── pipeline.py           # 4段階パイプライン統合クラス
-│   ├── pseudonymizer.py      # 一貫性のある連番仮名化（[人名_1]等）＆復元ロジック
-│   └── sudachi_recognizer.py # SudachiPy品詞フィルタによる固有名詞抽出器
-├── sample_input/
-│   └── meeting_and_list.txt  # 動作確認用サンプルデータ
-├── requirements.txt          # 依存ライブラリ一覧
-├── run_masker.py             # CLIバッチ実行スクリプト
-└── README.md
+│   ├── pipeline.py           # 検出と仮名化の全体の流れ
+│   ├── sudachi_recognizer.py # SudachiPy による固有名詞と会社名の検出
+│   ├── pseudonymizer.py      # 重複の解消と連番のタグ付け
+│   ├── restore.py            # 対応表を使った復元
+│   ├── textutil.py           # 全角と半角の正規化、分割、CSV の解析
+│   ├── fileio.py             # 文字コードと改行コードを保つ入出力
+│   └── errors.py
+├── sample_input/             # 動作確認用のサンプル (架空のデータ)
+├── tests/
+├── requirements.txt
+├── run_masker.py             # マスク用の CLI
+└── run_restore.py            # 復元用の CLI
 ```
 
-## セットアップ手順
+## セットアップ
 
-Python 3.9〜3.12 環境を推奨します。仮想環境を作成し、依存ライブラリをインストールしてください。
+Windows の Python 3.13 で動作を確認しています。
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows の場合: .venv\Scripts\activate
-
 pip install -r requirements.txt
 ```
-※ 初回インストール時に `ja_ginza` と `sudachidict-core` の辞書データがローカルにダウンロードされます。以降は完全にオフラインで動作します。
 
-## 使い方
+インストール時に、GiNZA のモデルと Sudachi の辞書もダウンロードされます。インストール後の処理は、オフラインで動作します。
 
-### 1. サンプルデータで動作確認
+Claude Code のスキルとして使う場合は、このフォルダーを `~/.claude/skills/pii-mask` に置きます。
+
+## マスクする
+
 ```bash
 python run_masker.py -i sample_input -o output_masked
 ```
-実行後、`output_masked/meeting_and_list.txt` にマスク結果が出力されます。
 
-### 2. オプション一覧
-* `-i`, `--input`: 入力ファイル、または入力ディレクトリ（配下の `.txt`, `.csv`, `.md`, `.log` を再帰処理）
-* `-o`, `--output`: 出力先ディレクトリ（デフォルト: `output_masked`）
-* `-c`, `--config`: 設定YAMLファイルパス（デフォルト: `config/rules.yaml`）
-* `--save-mapping`: `[人名_1]` と元の文字列の対応表（`mapping.json`）を出力する（※機微情報を含むため厳重に管理してください）
+| オプション | 説明 |
+| :--- | :--- |
+| `-i`, `--input` | 入力ファイルまたは入力フォルダー (必須)。フォルダーの場合は、下位のフォルダーも処理します |
+| `-o`, `--output` | 出力先フォルダー。既定値は `output_masked` です。入力と同じフォルダーは指定できません |
+| `-c`, `--config` | 設定ファイル。既定値は `config/rules.yaml` です |
+| `--save-mapping [FILE]` | 復元用の対応表を保存します。`FILE` を省略すると `<出力先>.mapping.json` に保存します |
+| `--overwrite` | 既存の対応表を上書きします |
+
+- 対応する形式は `.txt`、`.csv`、`.tsv`、`.md`、`.log` です。ほかの形式は処理せず、件数を表示します。
+- 対応する文字コードは UTF-8、Shift_JIS (CP932)、EUC-JP、BOM 付きの UTF-16 です。文字コード、BOM、改行コードは原文のまま出力します。
+- ファイル名とフォルダー名もマスクします。マスクした結果、名前が重複した場合は `_2` のような番号を付けます。
+- 終了コードは、0 が成功、1 が一部または全部の失敗、2 が指定の誤りです。1 件が失敗しても、残りのファイルは処理します。
+
+> [!CAUTION]
+> 対応表には原文の個人情報が含まれます。マスク済みファイルと一緒に共有しないでください。
+
+## 元に戻す
 
 ```bash
-# 対応表付きで実行する例
-python run_masker.py -i ./target_logs -o ./masked_logs --save-mapping
+python run_masker.py -i sample_input -o output_masked --save-mapping
+python run_restore.py -i output_masked -m output_masked.mapping.json -o output_restored
 ```
 
-## ルールのカスタマイズ (`config/rules.yaml`)
-* **社内固有IDの追加**: `regex_patterns` に正規表現を追加します。
-* **誤検知の除外**: 一般名詞が過剰にマスクされる場合は `whitelist` に単語を追加します。
-* **ファイル横断での連番維持**: `reset_counter_per_file: false` に変更すると、複数ファイルをまたいで「佐藤 ＝ `[人名_1]`」の番号を維持します。
+マスク済みファイルの名前を変えた場合や、要約などの新しいファイルを作った場合は、`--as` で元の出力ファイルの相対パスを指定します。
+
+```bash
+python run_restore.py -i summary.md -m output_masked.mapping.json --as meeting_and_list.txt
+```
+
+空白や全角・半角だけが違う表記は、同じ番号に枝番を付けて区別します。たとえば、`山田太郎` が `[人名_1]` の場合、`山田 太郎` は `[人名_1-2]` になります。
+
+## ルールを変更する
+
+`config/rules.yaml` を編集します。
+
+| 目的 | 項目 |
+| :--- | :--- |
+| 特定の語を必ずマスクする | `custom_terms` |
+| 社内 ID の形式を追加する | `regex_patterns` |
+| CSV の見出しを追加する | `csv_columns` |
+| 一般語をマスクの対象から外す | `whitelist` |
+| 複数のファイルで同じ番号を使う | `reset_counter_per_file: false` |
+| 製品名などの固有名詞も広くマスクする | `sudachi` の `enable_general_proper: true` |
+
+新しいエンティティを追加した場合は、`tag_map` にも登録します。登録していないと、起動時にエラーになります。
+
+## 検出の制限
+
+次の情報は、漏れる場合があります。
+
+- 辞書にない人名、会社名、地名。固有の語は `custom_terms` に登録してください。
+- ひらがなの社名のうち、助詞と区別できないもの。例: `株式会社はなまる`
+- 文中にある 1 文字の姓のうち、敬称もラベルも付かないもの。例: `林が対応`
+- 番地から離れた場所に書かれた建物名
+- ラベルがなく、検査数字も合わないカード番号とマイナンバー
+- 病歴や信条のように、文章で書かれた機微情報
+
+反対に、番号の並びや一般語を誤ってマスクする場合もあります。
+
+## テスト
+
+```bash
+python -m unittest discover -s tests
+```
