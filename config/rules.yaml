@@ -1,72 +1,198 @@
-# 静的PII・機微情報マスク処理 設定ファイル
+# PII・機微情報マスク処理の設定ファイル
+#
+# 正規表現は、全角の英数字・記号を半角にそろえたテキストに対して適用される。
+# 大文字と小文字は区別しない。
 
-# 信頼度スコアのしきい値 (0.0 〜 1.0)
-# 誤検知が多い場合は 0.70〜0.80 に上げてください
+# 信頼度スコアのしきい値 (0.0 から 1.0)
+# 上げすぎると、GiNZA と SudachiPy の検出結果 (0.70 から 0.86) が使われなくなる
 score_threshold: 0.65
 
-# 連番リセット単位:
-# true  = ファイルごとに [人名_1] からリセット
-# false = 実行バッチ内の全ファイル横断で同じ人物に同じ番号を維持
+# 連番のリセット単位
+# true  = ファイルごとに [人名_1] から採番する
+# false = 1 回の実行で処理する全ファイルを通して、同じ人物に同じ番号を付ける
 reset_counter_per_file: true
 
+# フォルダーを指定したときに処理する拡張子
+extensions: [".txt", ".csv", ".tsv", ".md", ".log"]
+
 # 1. 正規表現パターン (Step 1)
+# 日本語の文字は \w に含まれるため、\b では「社員EMP-009812が」を検出できない。
+# 境界は (?<![A-Za-z0-9]) のように書く。
 regex_patterns:
   - entity: COMPANY_ID
     name: emp_id
-    regex: '\bEMP-\d{6}\b'
+    regex: '(?<![A-Za-z0-9])EMP-\d{6}(?!\d)'
     score: 0.95
   - entity: COMPANY_ID
     name: prj_id
-    regex: '\bPRJ-\d{4}-\d{3}\b'
+    regex: '(?<![A-Za-z0-9])PRJ-\d{4}-\d{3}(?!\d)'
     score: 0.95
   - entity: PHONE_NUMBER
-    name: jp_phone
-    regex: '(?:0\d{1,4}-\d{1,4}-\d{4}|0[789]0\d{8}|0\d{9})'
+    name: jp_phone_hyphen
+    regex: '(?<!\d)(?<!\d-)0\d{1,4}-\d{1,4}-\d{3,4}(?!\d)'
     score: 0.90
+  - entity: PHONE_NUMBER
+    name: jp_phone_mobile
+    regex: '(?<!\d)(?<!\d-)0[5-9]0[- ]?\d{4}[- ]?\d{4}(?!\d)'
+    score: 0.90
+  - entity: PHONE_NUMBER
+    name: jp_phone_space
+    regex: '(?<!\d)(?<!\d-)(?:0\d[- ]\d{4}|0\d{2}[- ]\d{3}|0\d{3}[- ]\d{2}|0\d{4}[- ]\d)[- ]\d{4}(?!\d)'
+    score: 0.90
+  - entity: PHONE_NUMBER
+    name: jp_phone_paren
+    regex: '(?<!\d)(?:\(0\d{1,4}\)\s?\d{1,4}[- ]?\d{4}|0\d{1,4}\s?\(\d{1,4}\)\s?\d{4})(?!\d)'
+    score: 0.90
+  - entity: PHONE_NUMBER
+    name: jp_phone_plain
+    regex: '(?<!\d)(?<!\d-)0\d{9}(?!\d)'
+    score: 0.90
+  - entity: PHONE_NUMBER
+    name: intl_phone
+    regex: '\+\d{1,3}[- ]?(?:\(0\)[- ]?)?\d{1,4}[- ]?\d{1,4}[- ]?\d{3,4}(?!\d)'
+    score: 0.91
   - entity: EMAIL_ADDRESS
     name: email
     regex: '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
     score: 0.95
   - entity: POSTAL_CODE
     name: jp_postal
-    regex: '〒?\d{3}-\d{4}'
-    score: 0.85
+    regex: '〒\s?\d{3}-?\d{4}(?!\d)|(?<!\d)(?<!\d-)\d{3}-\d{4}(?!-?\d)'
+    score: 0.89
+  - entity: URL
+    name: url
+    regex: 'https?://[!#$%&*+\-./0-9:;=?@A-Z_a-z~]+'
+    score: 0.96
+  - entity: IP_ADDRESS
+    name: ipv4
+    regex: '(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\.?\d)'
+    score: 0.92
+  - entity: IP_ADDRESS
+    name: ipv6
+    regex: '(?<![0-9a-z:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?=[0-9a-f:]*::)[0-9a-f]{1,4}(?:::?[0-9a-f]{1,4}){1,7})(?![0-9a-z:])'
+    score: 0.92
+  # ラベルのないカード番号とマイナンバーは、検査数字が正しい場合だけマスクする
+  - entity: CREDIT_CARD
+    name: card
+    regex: '(?<!\d)(?<!\d-)(?:\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}|3\d{3}[- ]?\d{6}[- ]?\d{5})(?!-?\d)'
+    score: 0.93
+  - entity: MY_NUMBER
+    name: my_number
+    regex: '(?<!\d)(?<!\d-)\d{4}[- ]?\d{4}[- ]?\d{4}(?!-?\d)'
+    score: 0.89
+  - entity: BIRTH_DATE
+    name: birth_suffix
+    regex: '(?:(?:19|20)\d{2}|(?:明治|大正|昭和|平成|令和|[MTSHR])\s?(?:\d{1,2}|元))(?:年|[-/.])\s?\d{1,2}(?:月|[-/.])\s?\d{1,2}日?(?=\s?生)'
+    score: 0.94
+  - entity: STREET_ADDRESS
+    name: jp_address
+    # 都道府県または市区町村 + 町名 + 番地 + 建物名 (任意)
+    regex: >-
+      (?:(?:東京都|北海道|京都府|大阪府|[一-龥]{2,3}県)[^\s\d,、。()「」]{0,20}|[一-龥]{1,6}[市区町村郡][^\s\d,、。()「」]{0,12})\s?(?!(?:19|20)\d{2}[-年])(?:[0-9一二三四五六七八九十百]{1,5}(?:丁目|番地?の?|号室?|[-の])\s?){1,5}(?:\d{1,5}(?:号室?)?)?(?:\s?(?![にでのがをへとはもや])[^\s\d,、。()「」]{0,25}?(?:ビルディング|ビル|マンション|ハイツ|コーポ|アパート|タワー|レジデンス|メゾン|プラザ|ハウス|センター|荘|館)[^\s,、。()「」ぁ-ん]{0,10}(?:\s?\d{1,4}(?:号室?|階|F))?|\s?[^\s,、。()「」ぁ-ん]{0,20}?\d{1,4}(?:号室?|階|F))?
+    score: 0.94
+  - entity: STREET_ADDRESS
+    name: jp_address_town_only
+    # 市区町村のない「芝公園4-2-8」。電話番号と郵便番号を優先するため、スコアを低くする
+    regex: '(?<![一-龥々ァ-ヶー])[一-龥々ァ-ヶー]{2,10}(?!(?:19|20)\d{2}-)\d{1,3}-\d{1,3}-\d{1,4}(?![\d-])'
+    score: 0.88
 
-# 2. アンカーパターン (Step 2: 文脈・ラベル・接尾辞)
+# 2. アンカーパターン (Step 2: ラベルの直後、敬称の直前)
 anchor_patterns:
   - entity: ANCHOR_PERSON
     name: anchor_person
-    regex: '(?<=(?:担当者|氏名|顧客名|窓口)[：:]\s*)[^\n、。（\(]+'
+    # 漢字、カタカナ、ひらがな、英字のうち 1 種類が続く範囲だけを取る。
+    # 「山田さくら」のような混在は、GiNZA と SudachiPy の検出範囲と合わせて補う。
+    regex: '(?<=(?:担当者?名?|氏名|お?名前|顧客名|窓口|代表者名?|責任者|作成者|記入者|報告者|承認者|依頼者|出席者|参加者)[ ]?:[ 　\t]*)(?:[一-龥々ヶ]{1,10}|[ァ-ヶー・]{2,20}|[ぁ-んー]{2,10}|[A-Z][A-Z.''-]*(?: [A-Z][A-Z.''-]*){0,2})'
     score: 0.92
-  - entity: ANCHOR_ORG
-    name: company_suffix
-    regex: '(?:株式会社|有限会社|合同会社)[^\s、。「」\(\)]+|[^\s、。「」\(\)]+(?:株式会社|有限会社|合同会社|銀行|信用金庫)'
+  - entity: ANCHOR_PERSON
+    name: single_char_surname_honorific
+    regex: '(?<![一-龥々])(?:林|森|原|関|堀|岡|谷|辻|柳|菅|東|西|南|北|星|泉|堤|畑|浜|濱|滝|榊|峰|李|金|王|張|陳|朴|劉|楊)(?=(?:さん|様|氏|くん|君|先生|部長|課長|係長|主任|社長|専務|常務|会長|取締役))'
     score: 0.90
+  - entity: ANCHOR_PERSON
+    name: single_char_surname_cell
+    # CSV のセルや箇条書きの 1 項目が、1 文字の姓だけの場合
+    regex: '(?<=(?:^|[,\t、・])[ ]?)(?:林|森|関|堀|岡|辻|柳|菅|堤|濱|滝|榊|李|王|張|陳|朴|劉|楊)(?=[ ]?(?:[,\t、\r\n]|$))'
+    score: 0.90
+  - entity: CREDIT_CARD_LABELED
+    name: labeled_card
+    regex: '(?<=(?:カード番号|クレジットカード)[^\d\r\n]{0,5})\d(?:[- ]?\d){12,18}(?!\d)'
+    score: 0.97
+  - entity: MY_NUMBER_LABELED
+    name: labeled_my_number
+    regex: '(?<=(?:マイナンバー|個人番号)[^\d\r\n]{0,5})\d{4}[- ]?\d{4}[- ]?\d{4}(?!\d)'
+    score: 0.97
+  - entity: BIRTH_DATE
+    name: labeled_birth_date
+    regex: '(?<=(?:生年月日|誕生日|生まれ)[^\d\r\n]{0,4}?)(?:(?:(?:19|20)\d{2}|(?:明治|大正|昭和|平成|令和|[MTSHR])\s?(?:\d{1,2}|元))(?:年|[-/.])\s?\d{1,2}(?:月|[-/.])\s?\d{1,2}日?|(?:19|20)\d{6}(?!\d)|\d{1,2}月\d{1,2}日)'
+    score: 0.97
 
-# 3. SudachiPy 形態素解析設定 (Step 3-B: 箇条書き・CSV向け)
+# 3. CSV・TSV の見出し (.csv と .tsv だけに適用)
+# 見出しが一致した列は、値の形式にかかわらずセル全体をマスクする
+csv_columns:
+  ANCHOR_PERSON: ["氏名", "名前", "お名前", "姓", "名", "氏名カナ", "氏名(カナ)", "フリガナ", "ふりがな", "担当者", "担当者名", "顧客名", "name"]
+  ANCHOR_ORG: ["会社名", "企業名", "取引先", "取引先名", "勤務先", "company"]
+  PHONE_NUMBER: ["電話", "電話番号", "携帯", "携帯電話", "携帯番号", "TEL", "FAX", "phone"]
+  EMAIL_ADDRESS: ["メール", "メールアドレス", "email", "e-mail"]
+  POSTAL_CODE: ["郵便番号"]
+  STREET_ADDRESS: ["住所", "所在地", "address"]
+  BIRTH_DATE: ["生年月日", "誕生日"]
+  MY_NUMBER_LABELED: ["マイナンバー", "個人番号"]
+  CREDIT_CARD_LABELED: ["カード番号", "クレジットカード番号"]
+
+# 4. 会社名 (Step 3-B: SudachiPy の単語区切りで範囲を決める)
+company:
+  # 前後に続く名詞を会社名とみなす語
+  markers: ["株式会社", "有限会社", "合同会社", "合資会社", "合名会社", "(株)", "(有)", "(同)", "㈱", "㈲"]
+  # 固有名詞などに続く場合に会社名とみなす語
+  suffixes: ["銀行", "信用金庫", "商事", "電機", "自動車", "工業", "製作所", "建設", "物産", "製薬", "不動産", "証券", "商店", "ホールディングス"]
+  # 会社名の範囲をここで打ち切る語 (前方一致)
+  stop_words: ["代表", "取締役", "社長", "会長", "営業", "総務", "経理", "人事", "担当", "御中", "様", "さん", "殿", "宛", "側", "内", "向け", "社員", "本社", "支社", "支店", "部長", "課長"]
+
+# 5. SudachiPy の形態素解析 (Step 3-B: 箇条書き・CSV 向け)
 sudachi:
   enable_person: true
   enable_loc: true
-  # 固有名詞-一般（製品名やシステム名など）まで広く拾いたい場合は true
+  # 「ソニー」のような固有名詞-一般 (社名、製品名、システム名) まで広く拾う場合は true
   enable_general_proper: false
 
-# 4. 置換タグのマッピング（同じラベルを指定すると連番グループが統合されます）
+# 6. GiNZA の固有表現ラベルの対応付け (Step 3-A)
+# ここに書かないラベルは使わない
+ginza_labels:
+  PERSON: ["Person"]
+  ORGANIZATION: ["Company", "Company_Group", "Corporation_Other", "Organization_Other", "GOE_Other", "Public_Institution", "Political_Organization_Other", "Political_Party", "Research_Institute", "School", "International_Organization", "Government"]
+  LOCATION: ["City", "Province", "County", "GPE_Other", "Domestic_Region", "Postal_Address"]
+
+# 7. 必ずマスクする語 (顧客名、製品の開発コードなど、自動では検出できない語)
+# 例:
+#   - entity: ANCHOR_ORG
+#     terms: ["サンプル", "Example Corp"]
+custom_terms: []
+
+# 8. 置換タグの対応付け (同じラベルを指定すると、連番が共通になる)
+# 検出に使うエンティティは、すべてここに書く必要がある
 tag_map:
   COMPANY_ID: "社内ID"
   PHONE_NUMBER: "電話番号"
   EMAIL_ADDRESS: "メール"
   POSTAL_CODE: "郵便番号"
+  URL: "URL"
+  IP_ADDRESS: "IPアドレス"
+  CREDIT_CARD: "カード番号"
+  CREDIT_CARD_LABELED: "カード番号"
+  MY_NUMBER: "マイナンバー"
+  MY_NUMBER_LABELED: "マイナンバー"
+  BIRTH_DATE: "生年月日"
+  STREET_ADDRESS: "住所"
   ANCHOR_PERSON: "人名"
-  ANCHOR_ORG: "組織名"
   PERSON: "人名"
   SUDACHI_PERSON: "人名"
-  ORG: "組織名"
-  GPE: "地名"
-  LOC: "地名"
+  ANCHOR_ORG: "組織名"
+  ORGANIZATION: "組織名"
+  LOCATION: "地名"
   SUDACHI_LOC: "地名"
   SUDACHI_PROPER: "固有名詞"
 
-# 5. ホワイトリスト（誤検知を防ぎたい一般語・公開製品名など）
+# 9. ホワイトリスト (マスクしない一般語、公開されている製品名など。完全一致)
 whitelist:
   - "東京"
   - "システム部"
@@ -74,3 +200,7 @@ whitelist:
   - "Python"
   - "Windows"
   - "Linux"
+  - "未定"
+  - "不明"
+  - "同上"
+  - "なし"
