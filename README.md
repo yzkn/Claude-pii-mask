@@ -10,50 +10,63 @@ Claude Code のスキルとしても、単独の CLI としても使えます。
 ## ディレクトリ構成
 
 ```text
-pii-mask/
-├── SKILL.md                  # Claude Code 向けの手順
-├── config/
-│   └── rules.yaml            # 検出ルール、タグ名、ホワイトリスト
-├── masker/
-│   ├── pipeline.py           # 検出と仮名化の全体の流れ
-│   ├── sudachi_recognizer.py # SudachiPy による固有名詞と会社名の検出
-│   ├── pseudonymizer.py      # 重複の解消と連番のタグ付け
-│   ├── restore.py            # 対応表を使った復元
-│   ├── textutil.py           # 全角と半角の正規化、分割、CSV の解析
-│   ├── fileio.py             # 文字コードと改行コードを保つ入出力
-│   └── errors.py
-├── sample_input/             # 動作確認用のサンプル (架空のデータ)
-├── tests/
-├── requirements.txt
-├── run_masker.py             # マスク用の CLI
-└── run_restore.py            # 復元用の CLI
+Claude-pii-mask/
+├── pii-mask/                     # スキル本体
+│   ├── SKILL.md                  # Claude Code 向けの手順
+│   ├── config/
+│   │   └── rules.yaml            # 検出ルール、タグ名、ホワイトリスト
+│   ├── masker/
+│   │   ├── pipeline.py           # 検出と仮名化の全体の流れ
+│   │   ├── sudachi_recognizer.py # SudachiPy による固有名詞と会社名の検出
+│   │   ├── pseudonymizer.py      # 重複の解消と連番のタグ付け
+│   │   ├── restore.py            # 対応表を使った復元
+│   │   ├── textutil.py           # 全角と半角の正規化、分割、CSV の解析
+│   │   ├── fileio.py             # 文字コードと改行コードを保つ入出力
+│   │   └── errors.py
+│   ├── requirements.txt
+│   ├── run_masker.py             # マスク用の CLI
+│   └── run_restore.py            # 復元用の CLI
+├── sample_input/                 # 動作確認用のサンプル (架空のデータ)
+└── tests/
 ```
 
 ## セットアップ
 
-Windows の Python 3.13 で動作を確認しています。
+Windows の Python 3.13 で動作を確認しています。インストール時に、GiNZA のモデルと Sudachi の辞書もダウンロードされます。インストール後の処理は、オフラインで動作します。
+
+### Claude Code のスキルとして使う
+
+`pii-mask` フォルダーを `~/.claude/skills/` にコピーし、その中に仮想環境を作成します。
+
+```bash
+mkdir -p ~/.claude/skills
+cp -r pii-mask ~/.claude/skills/
+cd ~/.claude/skills/pii-mask
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt  # Windows の場合: .venv/Scripts/python
+```
+
+### CLI として使う
+
+リポジトリのルートで、仮想環境を作成します。以降のコマンドも、リポジトリのルートで実行します。
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows の場合: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r pii-mask/requirements.txt
 ```
-
-インストール時に、GiNZA のモデルと Sudachi の辞書もダウンロードされます。インストール後の処理は、オフラインで動作します。
-
-Claude Code のスキルとして使う場合は、このフォルダーを `~/.claude/skills/pii-mask` に置きます。
 
 ## マスクする
 
 ```bash
-python run_masker.py -i sample_input -o output_masked
+python pii-mask/run_masker.py -i sample_input -o output_masked
 ```
 
 | オプション | 説明 |
 | :--- | :--- |
 | `-i`, `--input` | 入力ファイルまたは入力フォルダー (必須)。フォルダーの場合は、下位のフォルダーも処理します |
 | `-o`, `--output` | 出力先フォルダー。既定値は `output_masked` です。入力と同じフォルダーは指定できません |
-| `-c`, `--config` | 設定ファイル。既定値は `config/rules.yaml` です |
+| `-c`, `--config` | 設定ファイル。既定値は `pii-mask/config/rules.yaml` です |
 | `--save-mapping [FILE]` | 復元用の対応表を保存します。`FILE` を省略すると `<出力先>.mapping.json` に保存します |
 | `--overwrite` | 既存の対応表を上書きします |
 
@@ -68,21 +81,21 @@ python run_masker.py -i sample_input -o output_masked
 ## 元に戻す
 
 ```bash
-python run_masker.py -i sample_input -o output_masked --save-mapping
-python run_restore.py -i output_masked -m output_masked.mapping.json -o output_restored
+python pii-mask/run_masker.py -i sample_input -o output_masked --save-mapping
+python pii-mask/run_restore.py -i output_masked -m output_masked.mapping.json -o output_restored
 ```
 
 マスク済みファイルの名前を変えた場合や、要約などの新しいファイルを作った場合は、`--as` で元の出力ファイルの相対パスを指定します。
 
 ```bash
-python run_restore.py -i summary.md -m output_masked.mapping.json --as meeting_and_list.txt
+python pii-mask/run_restore.py -i summary.md -m output_masked.mapping.json --as meeting_and_list.txt
 ```
 
 空白や全角・半角だけが違う表記は、同じ番号に枝番を付けて区別します。たとえば、`山田太郎` が `[人名_1]` の場合、`山田 太郎` は `[人名_1-2]` になります。
 
 ## ルールを変更する
 
-`config/rules.yaml` を編集します。
+`pii-mask/config/rules.yaml` を編集します。
 
 | 目的 | 項目 |
 | :--- | :--- |
@@ -113,3 +126,7 @@ python run_restore.py -i summary.md -m output_masked.mapping.json --as meeting_a
 ```bash
 python -m unittest discover -s tests
 ```
+
+## ライセンス
+
+Apache License 2.0 です。詳細は `LICENSE` を参照してください。
