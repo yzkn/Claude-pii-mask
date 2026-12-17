@@ -1,0 +1,8 @@
+# 動作を確認したバージョンに固定している。更新するときは tests を実行すること。
+presidio-analyzer==2.2.366
+spacy==3.8.21
+ginza==5.3.1
+ja-ginza==5.3.0
+SudachiPy==0.6.11
+SudachiDict-core==20260723
+PyYAML==6.0.5
