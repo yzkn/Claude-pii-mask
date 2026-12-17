@@ -1,0 +1,76 @@
+# 静的PII・機微情報マスク処理 設定ファイル
+
+# 信頼度スコアのしきい値 (0.0 〜 1.0)
+# 誤検知が多い場合は 0.70〜0.80 に上げてください
+score_threshold: 0.65
+
+# 連番リセット単位:
+# true  = ファイルごとに [人名_1] からリセット
+# false = 実行バッチ内の全ファイル横断で同じ人物に同じ番号を維持
+reset_counter_per_file: true
+
+# 1. 正規表現パターン (Step 1)
+regex_patterns:
+  - entity: COMPANY_ID
+    name: emp_id
+    regex: '\bEMP-\d{6}\b'
+    score: 0.95
+  - entity: COMPANY_ID
+    name: prj_id
+    regex: '\bPRJ-\d{4}-\d{3}\b'
+    score: 0.95
+  - entity: PHONE_NUMBER
+    name: jp_phone
+    regex: '(?:0\d{1,4}-\d{1,4}-\d{4}|0[789]0\d{8}|0\d{9})'
+    score: 0.90
+  - entity: EMAIL_ADDRESS
+    name: email
+    regex: '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
+    score: 0.95
+  - entity: POSTAL_CODE
+    name: jp_postal
+    regex: '〒?\d{3}-\d{4}'
+    score: 0.85
+
+# 2. アンカーパターン (Step 2: 文脈・ラベル・接尾辞)
+anchor_patterns:
+  - entity: ANCHOR_PERSON
+    name: anchor_person
+    regex: '(?<=(?:担当者|氏名|顧客名|窓口)[：:]\s*)[^\n、。（\(]+'
+    score: 0.92
+  - entity: ANCHOR_ORG
+    name: company_suffix
+    regex: '(?:株式会社|有限会社|合同会社)[^\s、。「」\(\)]+|[^\s、。「」\(\)]+(?:株式会社|有限会社|合同会社|銀行|信用金庫)'
+    score: 0.90
+
+# 3. SudachiPy 形態素解析設定 (Step 3-B: 箇条書き・CSV向け)
+sudachi:
+  enable_person: true
+  enable_loc: true
+  # 固有名詞-一般（製品名やシステム名など）まで広く拾いたい場合は true
+  enable_general_proper: false
+
+# 4. 置換タグのマッピング（同じラベルを指定すると連番グループが統合されます）
+tag_map:
+  COMPANY_ID: "社内ID"
+  PHONE_NUMBER: "電話番号"
+  EMAIL_ADDRESS: "メール"
+  POSTAL_CODE: "郵便番号"
+  ANCHOR_PERSON: "人名"
+  ANCHOR_ORG: "組織名"
+  PERSON: "人名"
+  SUDACHI_PERSON: "人名"
+  ORG: "組織名"
+  GPE: "地名"
+  LOC: "地名"
+  SUDACHI_LOC: "地名"
+  SUDACHI_PROPER: "固有名詞"
+
+# 5. ホワイトリスト（誤検知を防ぎたい一般語・公開製品名など）
+whitelist:
+  - "東京"
+  - "システム部"
+  - "営業部"
+  - "Python"
+  - "Windows"
+  - "Linux"
